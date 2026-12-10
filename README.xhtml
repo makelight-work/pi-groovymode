@@ -1,17 +1,187 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <!DOCTYPE html>
 <html xmlns="http://www.w3.org/1999/xhtml">
-  <head>
-    <title>README</title>
-  </head>
-  <body>
-    <main>
-      <header>
-        <h1>README</h1>
-      </header>
+  <head><title>pi-groovymode</title></head>
+  <body><main>
+      <header><h1>pi-groovymode</h1></header>
 
-      <p>A pi extension to allow Agents to execute Groovy and Java code.</p>
+      <section id="overview"><header><h2>Overview</h2></header>
+        <p>GroovyMode lets an agent run Groovy scripts that call pi tools.</p>
+        <p>Each invocation uses a fresh JVM and a private tool bridge. Only script output reaches the model transcript.</p>
+        <p>The extension ships no Groovy and no Java. It runs an installation that already exists on the machine.</p>
+      </section>
 
-    </main>
-  </body>
+      <section id="requirements"><header><h2>Requirements</h2></header>
+        <p>Set two environment variables before starting pi.</p>
+        <table>
+          <thead>
+            <tr><th>Variable</th><th>Must contain</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>JAVA_HOME</code></td><td>A JDK directory with <code>bin/java</code>.</td></tr>
+            <tr><td><code>GROOVY_HOME</code></td><td>A Groovy directory with <code>lib/groovy-*.jar</code>.</td></tr>
+          </tbody>
+        </table>
+        <p>There are no fallbacks. A missing or invalid variable fails the invocation before the JVM starts.</p>
+        <p>Groovy 5.0.3 is the version the test suite runs against. No version check is enforced.</p>
+      </section>
+
+      <section id="install"><header><h2>Install</h2></header>
+        <p>Install the package from git. The install takes whatever the named ref points at.</p>
+        <pre><code>pi install git:github.com/makelight-work/pi-groovymode@main</code></pre>
+        <p><code>@main</code> is a moving branch. Each install takes its current commit, so two installs can differ.</p>
+        <p>Name a tag or a commit to pin the install instead:</p>
+        <pre><code>pi install git:github.com/makelight-work/pi-groovymode@&lt;tag-or-commit&gt;</code></pre>
+        <p>Install a local checkout with a path.</p>
+        <pre><code>pi install ./pi-groovymode</code></pre>
+        <p>The manifest declares one extension at <code>./code/index.ts</code>.</p>
+        <p>GroovyMode uses deferred exposure. Call <code>tool_search</code> with <code>groovymode</code> to activate it, then invoke the <code>groovymode</code> tool directly.</p>
+      </section>
+
+      <section id="layout"><header><h2>Layout</h2></header>
+        <pre><code>pi-groovymode/
++-- README.xhtml
++-- index.xhtml
++-- LICENSE
++-- NOTICE
++-- package.json
++-- package-lock.json
++-- .gitignore
++-- code/
+    +-- tsconfig.json
+    +-- index.ts          the pi entry point
+    +-- runtime.ts        environment resolution
+    +-- execute.ts        invocation lifecycle
+    +-- bridge.ts         the loopback tool bridge
+    +-- catalog.ts        tool declarations for the script
+    +-- output.ts         output assembly
+    +-- renderer.ts       terminal rendering
+    +-- constructs.ts     Construct classpath and module path
+    +-- source.ts         the Groovy source argument
+    +-- tool.ts           the tool declaration
+    +-- types.ts          shared types
+    +-- runtime/
+    |   +-- GroovyModeRunner.groovy
+    +-- test/</code></pre>
+        <p>The manifest stays at the repository root, because pi and npm read it there.</p>
+      </section>
+
+      <section id="usage"><header><h2>Usage</h2></header>
+        <p>Pass Groovy source in the <code>code</code> argument. An optional first line carries options.</p>
+        <pre><code>// @options: {"timeout_ms": 60000, "max_output_tokens": 4000}
+
+def source = tools.read(path: 'problem/index.xhtml')
+def files = tools.find(path: 'problem', pattern: '**/*.xhtml')
+
+text([characters: source.length(), fileOutput: files])</code></pre>
+        <p>Tool calls are synchronous.</p>
+        <p>Groovy named arguments become the tool's JSON argument object.</p>
+        <p>Use <code>tools.call('raw-name', args)</code> for arbitrary tool names, and <code>tools.call('raw-name')</code> for an empty argument object.</p>
+        <p>Quoted dynamic methods also reach unusual names.</p>
+        <p>Every <code>tools</code> method call reaches a pi tool. Names such as <code>find</code> never reach Groovy helpers.</p>
+        <p>An exact raw tool name wins over a normalized script name.</p>
+        <p><code>tools.describe</code> and <code>tools.namespace</code> are not helper methods. Use the globals instead.</p>
+      </section>
+
+      <section id="globals"><header><h2>Script Globals</h2></header>
+        <table>
+          <thead>
+            <tr><th>Global</th><th>Purpose</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>tools</code></td><td>Invoke nested pi tools.</td></tr>
+            <tr><td><code>workspace.root()</code></td><td>Return the invocation's absolute workspace root.</td></tr>
+            <tr><td><code>text(value)</code></td><td>Append text or compact JSON output.</td></tr>
+            <tr><td><code>image(value)</code></td><td>Append a PNG, JPEG, GIF, or WebP image.</td></tr>
+            <tr><td><code>println</code></td><td>Append console output.</td></tr>
+            <tr><td><code>console</code></td><td>Support log, info, warn, error, and debug.</td></tr>
+            <tr><td><code>exit()</code></td><td>End the script successfully.</td></tr>
+            <tr><td><code>ALL_TOOLS</code></td><td>List callable names and declarations.</td></tr>
+            <tr><td><code>describeTool(name)</code></td><td>Read one tool declaration.</td></tr>
+            <tr><td><code>describeNamespace(name)</code></td><td>Read namespace metadata and member names.</td></tr>
+          </tbody>
+        </table>
+        <p>A non-null final script value is appended as output.</p>
+        <p>The runner renders that value to a string. A value that cannot be serialized still completes.</p>
+      </section>
+
+      <section id="options"><header><h2>Options</h2></header>
+        <p>Place one JSON directive on the first line.</p>
+        <pre><code>// @options: {"timeout_ms": 60000, "max_output_tokens": 10000}</code></pre>
+        <dl>
+          <dt><code>timeout_ms</code></dt>
+          <dd>Optional deadline for JVM startup, tool calls, and script execution.</dd>
+          <dt><code>max_output_tokens</code></dt>
+          <dd>Model-facing text budget. The default is 10,000 estimated tokens.</dd>
+        </dl>
+      </section>
+
+      <section id="results"><header><h2>Tool Results</h2></header>
+        <p>Tools with output schemas return structured Groovy values. These include maps, lists, strings, numbers, booleans, and null.</p>
+        <p>Other tools return their text content as one string.</p>
+        <p>Failed calls throw <code>GroovyModeToolException</code>. Scripts may catch that exception and continue.</p>
+        <p>Completed side effects remain when a later call fails.</p>
+      </section>
+
+      <section id="constructs"><header><h2>Constructs</h2></header>
+        <p>A trusted workspace contributes Construct libraries to every invocation.</p>
+        <p>Files under <code>constructs/*/libs/</code> join the classpath. Files under <code>constructs/*/mods/</code> join the JPMS module path.</p>
+        <p>GroovyMode adds <code>ALL-MODULE-PATH</code> when Construct modules exist.</p>
+        <p>Discovery is deterministic and ignores nested or non-JAR files.</p>
+        <p>A directory with no <code>constructs/</code> is normal. Scripts then see only the JDK and Groovy.</p>
+      </section>
+
+      <section id="architecture"><header><h2>Architecture</h2></header>
+        <ol>
+          <li>The extension validates the source and creates an invocation directory.</li>
+          <li>A loopback HTTP server binds an ephemeral port and generates a 256-bit bearer token.</li>
+          <li>The Groovy facade sends JSON tool requests to that server.</li>
+          <li>The extension dispatches each request through the pi tool pipeline.</li>
+          <li>The JVM writes a final result record, then exits explicitly, so a stray worker thread cannot hang the run.</li>
+        </ol>
+        <p>Nested calls retain validation, permission hooks, cancellation, and usage accounting.</p>
+        <p>Output events stream to <code>events.jsonl</code> during execution.</p>
+        <p>The extension removes invocation files after recovering those records.</p>
+      </section>
+
+      <section id="limits"><header><h2>Limits</h2></header>
+        <ul>
+          <li>The JVM heap limit is 256 MiB.</li>
+          <li>Tool requests are limited to 4 MiB.</li>
+          <li>Tool responses are limited to 32 MiB of UTF-8 bytes.</li>
+          <li>Script output is limited to 16 MiB of UTF-8 bytes or 100,000 items.</li>
+          <li>Rendered return values count against the script output limit.</li>
+          <li>Captured JVM diagnostics are limited to 4 MiB.</li>
+          <li>Truncated text and images are saved under <code>var/tmp/groovymode/</code>.</li>
+        </ul>
+      </section>
+
+      <section id="security"><header><h2>Security</h2></header>
+        <p>GroovyMode is not a security sandbox.</p>
+        <p>Scripts can use ordinary JDK file, network, and process APIs, which bypass the pi tool permission pipeline.</p>
+        <p>Run only scripts that you would trust with local process access.</p>
+        <p>Tool requests require the per-invocation bearer token. The bridge compares that token in constant time and refuses an empty token.</p>
+        <p>The bridge listens only on <code>127.0.0.1</code>.</p>
+      </section>
+
+      <section id="development"><header><h2>Development</h2></header>
+        <p>Install the development dependencies, then run the suite.</p>
+        <pre><code>npm install
+npm run check</code></pre>
+        <p>The default run reports 90 tests. 73 pass and 17 skip.</p>
+        <p>Two of the skips are JVM launches that need <code>JAVA_HOME</code>. The other fifteen are the live suite, which needs both variables.</p>
+        <pre><code>GROOVYMODE_LIVE_TEST=1 \
+  JAVA_HOME="/path/to/jdk" \
+  GROOVY_HOME="/path/to/groovy-5.0.3" \
+  npm test</code></pre>
+        <p>The live run reports 90 passing tests and no skips.</p>
+        <p>Test scratch files live under <code>var/tmp/</code>, which is not committed.</p>
+      </section>
+
+      <section id="license"><header><h2>License</h2></header>
+        <p>This project is licensed under the Apache License, Version 2.0. Read <code>LICENSE</code> for the full text.</p>
+        <p>Read <code>NOTICE</code> for the attribution that redistributions must carry.</p>
+        <p>SPDX identifier: <code>Apache-2.0</code>.</p>
+      </section>
+  </main></body>
 </html>
